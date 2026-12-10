@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This file gives guidance to AI coding agents (Claude Code, Codex, GitHub Copilot, and others) that work in this repository.
+This file gives guidance to AI coding agents (Claude Code, Codex, GitHub Copilot, OpenCode, and others) that work in this repository.
 `CLAUDE.md` imports this file, so keep all guidance here.
 
 ## Project Overview
@@ -32,6 +32,26 @@ The `.codex-plugin/plugin.json` files and `.agents/plugins/marketplace.json` wer
 
 Agents without a plugin system can install the skills directly with `npx skills add ykhfree/agent-plugins`.
 The skills follow the open [Agent Skills](https://agentskills.io/specification) format.
+
+### OpenCode
+
+OpenCode support was added on 2026-12-10. It was read from the docs at opencode.ai/docs (skills, agents, rules, plugins) when OpenCode 2.5.1 was the latest release. It was not run.
+
+- OpenCode has no plugin marketplace and reads none of the manifests above. It reads only `SKILL.md` files in skill directories.
+  The user installs a skill with `npx skills add ykhfree/agent-plugins -a opencode -g --skill <skill>`, copies `plugins/<plugin>/skills/<skill>/` by hand,
+  or adds a clone's `plugins` directory to the `skills` list in `opencode.json`. `README.md` shows all three.
+- Skill directories, lowest precedence first: `.claude/skills`, `.agents/skills`, `~/.config/opencode/skills`, project `.opencode/skills`, then entries in the `skills` list of `opencode.json`.
+  OpenCode also reads `~/.claude/skills` and `~/.agents/skills`. It searches project directories from the current directory up to the filesystem root.
+- OpenCode takes the skill ID from the directory name, not from `name`. Portability rule 2 keeps the two equal.
+- In a skills source, OpenCode finds `SKILL.md` files up to six directories deep, and skips hidden directories.
+  "A directory containing `SKILL.md` is one skill. OpenCode does not search inside it for more skills."
+  So the skillify test fixtures under `tests/fixtures/` do not load as skills. Keep every fixture `SKILL.md` inside a skill directory.
+- OpenCode loads each Markdown file at a source root as a skill. So the `skills` list must name `plugins`, not the repository root,
+  where `README.md`, `AGENTS.md`, and `CLAUDE.md` sit. Do not put Markdown files directly in `plugins/`.
+- `opencode plugin add` installs JavaScript or TypeScript code plugins. The docs do not say that a plugin can add skills, so this repository has no OpenCode plugin.
+- The `subagent` tool starts every subagent with a fresh context, so it has no fork mode, and OpenCode has no built-in advisor.
+  A fork is a new session made with `opencode run --session <id> --fork`. The orchestration-policy notes below say how the skill uses it for `fork` and `advisor`.
+- OpenCode reads `AGENTS.md`. In a directory without `AGENTS.md`, it reads `CLAUDE.md`.
 
 Do not add a root `plugin.json` (Agent Plugins format). Codex 0.142.3 ignores it and builds its manifest from the marketplace entry, so it only adds a second copy of the metadata to keep in sync.
 
@@ -100,7 +120,7 @@ Do not add a root `plugin.json` (Agent Plugins format). Codex 0.142.3 ignores it
 │       └── skills/
 │           └── orchestration-policy/
 │               ├── SKILL.md      # Roles, and the fact tables for steps, searches, and advisor events
-│               ├── scripts/      # route.py (standard library only)
+│               ├── scripts/      # route.py (standard library only), opencode_fork.sh (Bash)
 │               ├── tests/        # Shell tests that run_tests.sh finds, and a synthetic task log
 │               └── evals/
 ├── AGENTS.md
@@ -110,7 +130,7 @@ Do not add a root `plugin.json` (Agent Plugins format). Codex 0.142.3 ignores it
 
 ## Portability Rules
 
-Every plugin must work in every supported agent. Follow these rules:
+Every plugin must work in every supported agent (Claude Code, Codex, Copilot CLI, OpenCode). Follow these rules:
 
 1. Put functionality in `skills/<skill-name>/SKILL.md`. Do not use `commands/`: Codex does not load it, and Copilot loads it only when the manifest names it.
 2. Give each `SKILL.md` frontmatter with exactly `name` and `description`.
@@ -120,6 +140,8 @@ Every plugin must work in every supported agent. Follow these rules:
    - `$ARGUMENTS` or `argument-hint`: describe the input the user can give in prose instead.
    - `${CLAUDE_SKILL_DIR}` or `${CLAUDE_PLUGIN_ROOT}`: refer to bundled files by their path relative to the skill directory, such as `scripts/run.py`.
    - Tool names such as `AskUserQuestion`: write "ask the user and wait for the answer".
+   - If a skill needs a feature that only some agents have, such as a fork mode or a subagent tool, say what each agent does, including OpenCode.
+     Give a fallback for an agent that does not have the feature.
 4. Keep scripts that a skill runs inside the skill directory (`skills/<skill>/scripts/`).
 
 ## Creating a New Plugin
@@ -254,6 +276,11 @@ copilot plugin list --json
 npx skills add "$PWD" --list
 ```
 
+OpenCode 2.5.1 has no documented command that lists skills. To check a changed skill by hand:
+1. Copy `plugins/<plugin>/skills/<skill>` to `<temp dir>/.opencode/skills/<skill>`.
+2. Run `opencode` in `<temp dir>`.
+3. Type `@<skill>` and check that the skill body loads.
+
 The skills CLI parses frontmatter as strict YAML. Claude Code does not, so it hides this error.
 If the list shows a `Skipped ... YAML parse error` line, fix that `SKILL.md`.
 A common cause is `: ` (colon and space) inside an unquoted `description`. Rewrite the sentence without it.
@@ -276,7 +303,7 @@ Use conventional commit messages, such as `feat: add new skill`, `fix: resolve p
   plugins/skillify/skills/skillify/scripts/run_tests.sh plugins/skillify/skills/skillify
   ```
   The runner runs every test twice: with the current `HOME`, then with `HOME` set to a temporary directory.
-- `scripts/validate.sh` gate 9 accepts a skill only under `.claude/skills`, `.agents/skills`, `.codex/skills`, or a Claude Code or Codex plugin cache.
+- `scripts/validate.sh` gate 9 accepts a skill only under `.claude/skills`, `.agents/skills`, `.codex/skills`, `.opencode/skills`, `~/.config/opencode/skills`, or a Claude Code or Codex plugin cache.
   Run on the source in this repository, the gate fails by design. The installed copy passes.
 
 ### explain-ladder
@@ -318,6 +345,10 @@ Use conventional commit messages, such as `feat: add new skill`, `fix: resolve p
 - It is opt-in: its `description` tells the agent to load it only when the user asks. Keep that sentence when you edit the description.
 - `scripts/route.py` holds the rule order, the outcomes, and the advisor budget. `SKILL.md` defines the facts.
   The integration test fails if a table row in `SKILL.md` and the script give different routes. Change both together.
+- `product-behavior` needs exactly one of `same-context` and `splits-by-context`; `route.py` exits 2 otherwise.
+  The main session tends to overrate how much of its context a step needs, so "does not split" must be a stated choice.
+  The `splits-by-context` row lists the triggers (different packages or layers after a fixed contract, a brief-ready multi-file feature, a long compile-and-fix loop).
+  Procedure step 1 asks for the dependency graph of all implementation steps before any of them is routed.
 - Run the tests with the skillify runner from the repository root:
   ```bash
   plugins/skillify/skills/skillify/scripts/run_tests.sh plugins/orchestration-policy/skills/orchestration-policy
@@ -340,6 +371,28 @@ Use conventional commit messages, such as `feat: add new skill`, `fix: resolve p
   The agent cannot see which version runs. It sees only the arguments that `spawn_agent` lists.
   So the "Roles" table names the argument (`fork_turns` or `fork_context`), not the version. Keep it that way.
   If an agent tool renames these fields, update the "Roles" table.
+- OpenCode (docs read for 2.5.1, not run): the `subagent` tool takes an agent ID, a description, and a prompt. Every subagent starts with a fresh context.
+  So the subagent tool cannot be the advisor. The `advisor` row uses a fork instead (see the OpenCode `fork` notes below).
+  OpenCode's built-in `explore` subagent fills the `Explore` role. The docs do not name the agent ID parameter of the `subagent` tool, so `SKILL.md` does not name it either.
+- OpenCode `fork` (read from the source at tag `v2.5.1`, not run): `scripts/opencode_fork.sh` runs
+  `opencode run --session "$OPENCODE_SESSION_ID" --fork --archived` with the brief on stdin.
+  - `packages/core/src/tool/plugin/shell.ts` sets `OPENCODE_SESSION_ID` to the calling session in the environment of each shell tool command.
+  - `packages/cli/src/session-target.ts` forks with `client.session.fork` when `--session` and `--fork` are both given.
+    Without `--fork`, the brief would go into the calling session itself. The script always adds `--fork`, and its test fails without it.
+  - `packages/core/src/session/projector.ts` copies only settled history: an unfinished assistant message or a running shell command stays on the parent.
+    So a fork made during the agent's own shell call does not copy that call. The fork session keeps the parent's agent, model, and permissions.
+  - `packages/cli/src/run/noninteractive.ts` waits until the fork is idle and sets the exit code from the fork's outcome.
+    With stdout not a terminal, it writes the reply text to stdout. `UI.println` (tool activity, errors) writes to stderr.
+    The script keeps stderr in a temporary file and prints it only when the fork fails, so the parent sees only the reply.
+  - The shell tool moves a command to the background after its timeout (`DEFAULT_TIMEOUT_MS`, 2 minutes) and notifies the session when it ends.
+    So the fork row tells the agent to wait for that notice, not to run the script again.
+    It rejects every permission request in the fork. `--auto` would approve the requests that are not explicitly denied. The script does not pass it.
+  - `--archived` keeps the fork out of the session list. The fork is a root session, not a child: it does not send its result to the parent.
+  - `advisor` in OpenCode: `scripts/opencode_fork.sh --model <provider/model>`. `packages/core/src/session/runner/model.ts` uses the session's
+    `model` before the agent's model, and a fork copies the parent's `model`. So `--agent advisor` alone would run on the parent's model.
+    `packages/cli/src/run/noninteractive.ts` calls `switchModel` on the fork when `--model` is given. The user names the model in their instructions.
+  - Do not use Code Mode `fetch("opencode:///api/session/current/fork")`. The `opencode_api` flag is local-only: `packages/schema/src/config/flag.ts` says
+    "On by default in local and dev builds and unavailable in releases". The plugin session API (`packages/plugin/src/promise/session.ts`) has no `fork`.
 - The `advisor` role is Claude Code's advisor tool. Codex 0.167.1 has no built-in `advisor` agent type:
   its built-in types are `default`, `explorer`, and `worker`. A Codex user defines `advisor` as an agent role.
   It can see the conversation only in v2 (`agent_type: "advisor"` with `fork_turns: "all"`).

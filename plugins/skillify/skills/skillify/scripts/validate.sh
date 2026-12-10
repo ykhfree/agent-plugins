@@ -145,9 +145,11 @@ case "$abs" in
   "$HOME/.claude/skills/"*)             ok "location" ;;
   "$HOME/.agents/skills/"*)             ok "location" ;;
   "$HOME/.codex/skills/"*)              ok "location" ;;
+  "$HOME/.config/opencode/skills/"*)    ok "location" ;;
   */.claude/skills/*)                    ok "location" ;;
   */.agents/skills/*)                    ok "location" ;;
   */.codex/skills/*)                     ok "location" ;;
+  */.opencode/skills/*)                  ok "location" ;;
   */.claude/plugins/cache/*/skills/*)    ok "location" ;;
   */.codex/plugins/cache/*/skills/*)     ok "location" ;;
   *) fail "skill not under a recognized runtime skill or plugin cache tree (got: $abs)" ;;

@@ -4,7 +4,9 @@
 Input:  argv, one of
           step FACT...                  facts: exact-edit, costly-decision, options-open, undecided,
                                         context-bound-bulk, bulk-output, product-behavior,
-                                        splits-by-context, fully-specified
+                                        same-context, splits-by-context, fully-specified;
+                                        product-behavior needs exactly one of same-context
+                                        and splits-by-context
           search FACT                   exactly one of: few-calls, locate, trace, why
           advisor EVENT --consults N    EVENT: costly-decision, large-plan, repeat-error, declare-done,
                                         trivial, rephrase; N = advisor consults already made in this task
@@ -33,7 +35,14 @@ STEP_FACTS = (
     "fully-specified",
 )
 # A modifier changes the outcome of the rule it belongs to.
-MODIFIERS = {"options-open": "costly-decision", "splits-by-context": "product-behavior"}
+MODIFIERS = {
+    "options-open": "costly-decision",
+    "same-context": "product-behavior",
+    "splits-by-context": "product-behavior",
+}
+# product-behavior must say whether the work splits by context. The main session tends to
+# overrate how much of its context a step needs, so "does not split" is a choice, not a default.
+SPLIT_CHOICE = ("same-context", "splits-by-context")
 
 SEARCH = {"few-calls": "main", "locate": "Explore", "trace": "flow-tracer", "why": "deep-reasoner"}
 ADVISOR_ALWAYS = ("costly-decision", "large-plan", "repeat-error", "declare-done")
@@ -52,6 +61,15 @@ def step(facts: list[str]) -> tuple[int, dict]:
     for modifier, parent in MODIFIERS.items():
         if modifier in given and parent not in given:
             raise BadInput(f"{modifier} needs {parent}")
+    if "product-behavior" in given:
+        chosen = [fact for fact in SPLIT_CHOICE if fact in given]
+        if len(chosen) != 1:
+            raise BadInput(
+                "product-behavior needs exactly one of same-context and splits-by-context; "
+                "splits-by-context holds for parts in different packages, languages, or layers after a fixed "
+                "contract, a multi-file feature whose design and done criteria a brief can carry, "
+                "or a long code-writing or compile-and-fix loop"
+            )
 
     for number, fact in enumerate(STEP_FACTS, 1):
         if fact not in given:
@@ -85,7 +103,12 @@ def step(facts: list[str]) -> tuple[int, dict]:
         if fact == "product-behavior":
             if "splits-by-context" in given:
                 return 0, {"rule": number, "route": ["feature-developer"], "note": "it writes the tests for its logic"}
-            return 0, {"rule": number, "route": ["main"], "note": "implement it yourself, with its tests"}
+            return 0, {
+                "rule": number,
+                "route": ["main"],
+                "note": "implement it yourself, with its tests; first check again that splits-by-context does not hold "
+                "(independent packages or layers, or a multi-file feature a brief can carry)",
+            }
         return 0, {"rule": number, "route": ["fast-worker"], "note": "the outcome is fully specified"}
 
     return 0, {"rule": "default", "route": ["main"], "note": "no rule matches; do it yourself"}

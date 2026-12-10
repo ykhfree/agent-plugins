@@ -48,6 +48,15 @@ out="$("$script" "$tmp_root/b3" 2>&1)" && rc=$? || rc=$?
 grep -q '\.codex/skills/' <<< "$out" \
   || { echo "(b3) expected stderr to contain offending line, got: $out" >&2; exit 1; }
 
+# (b4) Direct mkdir into real OpenCode skill trees → exit 1.
+stage_case opencode-mkdir-bad.sh b4 >/dev/null
+out="$("$script" "$tmp_root/b4" 2>&1)" && rc=$? || rc=$?
+[[ $rc -eq 1 ]] || { echo "(b4) expected exit 1, got $rc: $out" >&2; exit 1; }
+grep -q '\.config/opencode/skills/' <<< "$out" \
+  || { echo "(b4) expected stderr to contain the .config/opencode line, got: $out" >&2; exit 1; }
+grep -q '\.opencode/skills/' <<< "$(grep -v '\.config/' <<< "$out")" \
+  || { echo "(b4) expected stderr to contain the ~/.opencode line, got: $out" >&2; exit 1; }
+
 # (c) target= assignment using $HOME → exit 1.
 stage_case assign-bad.sh c >/dev/null
 out="$("$script" "$tmp_root/c" 2>&1)" && rc=$? || rc=$?

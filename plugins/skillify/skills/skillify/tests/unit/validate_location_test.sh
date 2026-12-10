@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unit test: validate.sh accepts user, project, and plugin-cache paths for
-# Claude Code and Codex, and rejects anything else.
+# Claude Code and Codex, user and project paths for OpenCode, and rejects
+# anything else.
 #
 # Constraint: validate.sh also enforces `name == basename(dir)`, so every
 # candidate location must end in `/valid-skill` (the fixture's frontmatter
@@ -78,7 +79,34 @@ for codex_home_dir in .agents .codex; do
   fi
 done
 
-# (7) Unrelated path must fail. Path lacks all accepted substrings.
+# (7) OpenCode project skills tree: <anywhere>/.opencode/skills/<name>
+opencode_repo_target="$work/some-repo/.opencode/skills/valid-skill"
+mkdir -p "$(dirname "$opencode_repo_target")"
+cp -R "$fixture" "$opencode_repo_target"
+if ! "$validate" "$opencode_repo_target" >/dev/null 2>&1; then
+  echo "expected project .opencode/skills path to pass location gate: $opencode_repo_target" >&2
+  exit 1
+fi
+
+# (8) OpenCode user skills tree: $HOME/.config/opencode/skills/<name>
+opencode_home_target="$fake_home/.config/opencode/skills/valid-skill"
+mkdir -p "$(dirname "$opencode_home_target")"
+cp -R "$fixture" "$opencode_home_target"
+if ! HOME="$fake_home" "$validate" "$opencode_home_target" >/dev/null 2>&1; then
+  echo "expected home .config/opencode/skills path to pass location gate: $opencode_home_target" >&2
+  exit 1
+fi
+
+# (9) An opencode directory without a skills/ parent must fail.
+opencode_bad_target="$work/some-repo/.opencode/agents/valid-skill"
+mkdir -p "$(dirname "$opencode_bad_target")"
+cp -R "$fixture" "$opencode_bad_target"
+if "$validate" "$opencode_bad_target" >/dev/null 2>&1; then
+  echo "expected .opencode/agents path to fail location gate: $opencode_bad_target" >&2
+  exit 1
+fi
+
+# (10) Unrelated path must fail. Path lacks all accepted substrings.
 bad_target="$work/not-under-claude/skills-but-fake/valid-skill"
 mkdir -p "$(dirname "$bad_target")"
 cp -R "$fixture" "$bad_target"

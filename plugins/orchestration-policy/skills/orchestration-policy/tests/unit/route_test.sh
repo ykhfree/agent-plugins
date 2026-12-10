@@ -29,7 +29,9 @@ run 0 step exact-edit;        route_is 1 '["main"]'
 run 0 step undecided;          route_is 3 '["deep-reasoner"]'
 run 0 step context-bound-bulk; route_is 4 '["fork"]'
 run 0 step bulk-output;        route_is 5 '["log-reader"]'
-run 0 step product-behavior;   route_is 6 '["main"]'
+run 0 step product-behavior same-context;      route_is 6 '["main"]'
+printf '%s' "$out" | grep -q 'splits-by-context' || { echo "same-context note must ask to re-check splits-by-context: $out" >&2; exit 1; }
+run 0 step product-behavior splits-by-context; route_is 6 '["feature-developer"]'
 run 0 step fully-specified;    route_is 7 '["fast-worker"]'
 
 # 2) boundary: order. An exact edit wins over a fully specified one (no fast-worker for
@@ -43,7 +45,7 @@ run 0 step fully-specified product-behavior splits-by-context; route_is 6 '["fea
 #    would otherwise get.
 run 0 step context-bound-bulk exact-edit;       route_is 1 '["main"]'
 run 0 step context-bound-bulk undecided;        route_is 3 '["deep-reasoner"]'
-run 0 step product-behavior context-bound-bulk; route_is 4 '["fork"]'
+run 0 step product-behavior same-context context-bound-bulk; route_is 4 '["fork"]'
 run 0 step fully-specified context-bound-bulk;  route_is 4 '["fork"]'
 #    A bulk log that needs your context goes to the fork, not to the small model.
 #    A design call or an exact edit never goes to the small model.
@@ -74,6 +76,15 @@ run 0 step;             route_is '"default"' '["main"]'
 run 2 step options-open
 [[ -z "$out" ]] || { echo "bad input must print nothing on stdout" >&2; exit 1; }
 run 2 step splits-by-context fully-specified
+#    product-behavior must say whether the work splits by context: exactly one of
+#    same-context and splits-by-context. The error names both facts.
+run 2 step product-behavior
+err="$("$r" step product-behavior 2>&1 >/dev/null || true)"
+grep -q 'same-context' <<< "$err" && grep -q 'splits-by-context' <<< "$err" \
+  || { echo "missing-split error must name both facts, got: $err" >&2; exit 1; }
+run 2 step product-behavior context-bound-bulk
+run 2 step product-behavior same-context splits-by-context
+run 2 step same-context
 run 2 step easy
 run 2 search locate trace
 run 2 advisor repeat-error --consults -1

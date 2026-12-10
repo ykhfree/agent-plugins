@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate 10 of validate.sh — reject any test under <skill-dir>/tests/*.sh that
-# references a real Claude Code or Codex skill directory outside a comment.
+# references a real Claude Code, Codex, or OpenCode skill directory outside a
+# comment.
 # Tests must use mktemp + HOME= injection so the suite never pollutes the
 # runtime's actual skill directories.
 #
@@ -25,7 +26,7 @@ hits="$(
     -print0 \
     | xargs -0 awk '
         /^[[:space:]]*#/ { next }
-        /(\$HOME|~)\/\.(claude|agents|codex)\/skills\// {
+        /(\$HOME|~)\/(\.(claude|agents|codex|opencode)|\.config\/opencode)\/skills\// {
           printf "%s:%d: %s\n", FILENAME, FNR, $0
         }
       '

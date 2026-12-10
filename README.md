@@ -1,6 +1,6 @@
 # Agent Plugins Marketplace
 
-A collection of plugins for AI coding agents. One repository works with Claude Code, Codex, GitHub Copilot CLI, and any agent that supports [Agent Skills](https://agentskills.io).
+A collection of plugins for AI coding agents. One repository works with Claude Code, Codex, GitHub Copilot CLI, OpenCode, and any agent that supports [Agent Skills](https://agentskills.io).
 
 🔗 **Repository**: [https://github.com/ykhfree/agent-plugins](https://github.com/ykhfree/agent-plugins)
 
@@ -42,6 +42,36 @@ codex plugin add skillify@ykhfree-plugins
 copilot plugin marketplace add ykhfree/agent-plugins
 copilot plugin install skillify@ykhfree-plugins
 ```
+
+### OpenCode
+OpenCode has no plugin marketplace. It loads skills from skill directories.
+Install a skill with the [skills CLI](https://github.com/vercel-labs/skills):
+```bash
+npx skills add ykhfree/agent-plugins -a opencode -g --skill skillify
+```
+- `-g` installs to `~/.config/opencode/skills/`. Without `-g`, the skill goes to `.agents/skills/` in the current project.
+- To get a new version, run `npx skills update`.
+
+Or copy the skill directory by hand:
+```bash
+git clone https://github.com/ykhfree/agent-plugins
+mkdir -p ~/.config/opencode/skills
+cp -R agent-plugins/plugins/skillify/skills/skillify ~/.config/opencode/skills/
+```
+
+Or load every skill from a clone. Add its `plugins` directory to the `skills` list in `opencode.json`, and run `git pull` to update:
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": ["~/agent-plugins/plugins"]
+}
+```
+Use the `plugins` directory, not the repository root. OpenCode loads each Markdown file at a source root as a skill, so the root `README.md` and `AGENTS.md` would load too.
+
+Notes:
+- OpenCode also reads `~/.agents/skills` and `~/.claude/skills`. A skill that you copied there for Codex or Claude Code loads in OpenCode too.
+- OpenCode does not read the Claude Code or Codex plugin cache. A plugin installed with `/plugin install` or `codex plugin add` does not appear in OpenCode.
+- To load a skill directly, type `@<skill-name>` in the prompt, for example `@skillify`.
 
 ### Other agents (Cursor, Gemini CLI, and more)
 Install the skills directly with the [skills CLI](https://github.com/vercel-labs/skills):
@@ -191,10 +221,12 @@ In Claude Code, you can also call it directly:
 | Part | Content |
 |---|---|
 | Roles | Main session, `deep-reasoner`, a fork of the session, `log-reader`, `feature-developer`, `fast-worker`, `Explore`, `flow-tracer`, critic, advisor |
-| Step facts | Seven rules, evaluated top to bottom; the first match wins. If none matches, the main session does the step |
+| Dependency graph | Before it routes implementation steps, the agent finds the contract steps that come first and the steps that can then run in parallel |
+| Step facts | Seven rules, evaluated top to bottom; the first match wins. If none matches, the main session does the step. Product-behavior work must be judged `same-context` or `splits-by-context`, with concrete triggers for the split |
 | Search facts | Who searches, by how hard the search is |
 | Advisor events | When to consult, when not to, and at most 3 consults per task |
 | `scripts/route.py` | Applies the rules to the facts the agent judged, and stops a 4th advisor consult |
+| `scripts/opencode_fork.sh` | In OpenCode, forks the session with `opencode run --fork`, runs one step in the fork, and prints the fork's reply |
 
 #### Requirements
 
@@ -203,9 +235,15 @@ In Claude Code, you can also call it directly:
 - For the fork role, an agent tool that can copy the conversation into a subagent:
   the Agent tool's `fork` type in Claude Code, or `spawn_agent` with `fork_turns` or `fork_context` in Codex.
   Without one, the main session does that step itself.
+  OpenCode's subagent tool has no fork mode. In OpenCode, the skill's `scripts/opencode_fork.sh` forks the session with `opencode run --fork` instead.
+  It needs Bash and the `opencode` CLI on `PATH`. The fork cannot ask you for permission, so OpenCode rejects every action in it that needs approval.
 - An advisor model that sees the conversation. In Claude Code, it is the advisor tool.
   In Codex, it is an `advisor` agent role that you define. It needs a `spawn_agent` tool that has `fork_turns`.
   Without one, the agent asks the user at each consult point.
+  In OpenCode, name a stronger model for the advisor (`provider/model`) in your instructions, for example in `AGENTS.md`.
+  The agent then forks the session onto that model with `scripts/opencode_fork.sh --model`, so the advisor sees the whole conversation.
+- In OpenCode, define each role as an agent with `mode: subagent` in `.opencode/agents/<role>.md` or `~/.config/opencode/agents/<role>.md`.
+  The built-in `explore` subagent fills the `Explore` role.
 - Python 3.10 or later for the script.
 
 ## Contributing

@@ -118,6 +118,6 @@ E2E 스모크는 격리된 임시 HOME의 런타임 스킬 경로에 스킬을 �
 ## 사용해서는 안 되는 경우
 
 - 재발 위험 없는 일회성 미관 수정 → 그냥 고치고 끝.
-- 단일 레포 한정 컨벤션 → Codex는 `AGENTS.md`, Claude Code는 `CLAUDE.md` 에 기록.
+- 단일 레포 한정 컨벤션 → Codex와 OpenCode는 `AGENTS.md`, Claude Code는 `CLAUDE.md` 에 기록.
 - lint·regex·CI 가 이미 강제하는 기계적 제약 → 그것이 곧 결정론적 해결책. 스킬로 감싸지 않는다.
 - 운영에서 아직 검증되지 않은 해결책 → 한 번 돌려본 뒤 skillify 한다.

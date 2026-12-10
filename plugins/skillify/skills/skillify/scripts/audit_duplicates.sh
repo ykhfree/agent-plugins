@@ -15,12 +15,14 @@ roots=(
   "$HOME/.claude/skills"
   "$HOME/.agents/skills"
   "$HOME/.codex/skills"
+  "$HOME/.config/opencode/skills"
   "$HOME/.claude/plugins/cache"
   "$HOME/.codex/plugins/cache"
 )
 [[ -d ".claude/skills" ]] && roots+=(".claude/skills")
 [[ -d ".agents/skills" ]] && roots+=(".agents/skills")
 [[ -d ".codex/skills" ]] && roots+=(".codex/skills")
+[[ -d ".opencode/skills" ]] && roots+=(".opencode/skills")
 
 # Auto-detect plugin marketplace source trees: walk up from CWD looking for a
 # Claude Code or Codex plugin marker, and add the sibling skills/ directory.

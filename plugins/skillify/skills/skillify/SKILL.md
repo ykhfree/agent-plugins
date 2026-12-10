@@ -24,7 +24,7 @@ Trigger this skill when ANY of the following holds:
 ## When NOT to Use
 
 - One-off cosmetic fix with no recurrence risk
-- Project-specific convention → put in `AGENTS.md` for Codex or `CLAUDE.md` for Claude Code instead
+- Project-specific convention → put in `AGENTS.md` for Codex or OpenCode, or `CLAUDE.md` for Claude Code, instead
 - Mechanical constraint already enforced by lint/regex/CI → that IS the deterministic solution; do not wrap it in a skill
 - Solution still unverified in production → run it once first, then skillify
 
@@ -46,8 +46,9 @@ Resolve `skillify_dir` to the directory containing this SKILL.md, then run:
 If the script reports collisions or ≥3 keyword overlap hits, (a) extend the existing skill, (b) merge under a more general parent, or (c) document why the new skill is genuinely orthogonal in `SKILL.md` § "Relationship to other skills". A parallel skill splits triggers and fixes between two places.
 
 ### Step 4 — Decide global vs project scope
-- Cross-project applicability → `~/.agents/skills/<name>/` or `~/.codex/skills/<name>/` for Codex; `~/.claude/skills/<name>/` for Claude Code
-- Single-repo policy → `<repo>/.agents/skills/<name>/` or `<repo>/.codex/skills/<name>/` for Codex; `<repo>/.claude/skills/<name>/` for Claude Code
+- Cross-project applicability → `~/.agents/skills/<name>/` or `~/.codex/skills/<name>/` for Codex; `~/.claude/skills/<name>/` for Claude Code; `~/.config/opencode/skills/<name>/` for OpenCode
+- Single-repo policy → `<repo>/.agents/skills/<name>/` or `<repo>/.codex/skills/<name>/` for Codex; `<repo>/.claude/skills/<name>/` for Claude Code; `<repo>/.opencode/skills/<name>/` for OpenCode
+- OpenCode also reads `.agents/skills` and `.claude/skills` (user and project). So `.agents/skills` serves both Codex and OpenCode
 - Personal automation → global
 
 ### Step 5 — Author SKILL.md
@@ -91,8 +92,8 @@ Exit code MUST be 0. The gate verifies:
 6. `tests/unit/` non-empty
 7. `tests/integration/` non-empty
 8. `evals/llm.md` and `evals/resolver.md` exist, are non-empty, contain no leftover `TODO` placeholders, and satisfy Step 9's structural requirements — `llm.md` has ≥3 scenarios (markdown headers containing "Scenario"/"Case", or top-level enumerated list items); `resolver.md` has a "Positive" section with ≥3 enumerated cases and a "Negative" section with ≥3 enumerated cases
-9. The skill is reachable. Accepted location patterns (matched against the resolved absolute path): user or project skills under `.claude/skills`, `.agents/skills`, or `.codex/skills`, plus Claude Code or Codex plugin cache skill paths. Other locations fail the gate.
-10. No test under `tests/{unit,integration,e2e}/*.sh` writes to the real `$HOME/.claude/skills/`, `$HOME/.agents/skills/`, or `$HOME/.codex/skills/` outside a comment. Tests MUST stage into `mktemp -d` and use `HOME=` env injection when a real skill-path pattern itself needs exercising. Paths under `*/fixtures/*` are skipped so a deliberate polluting fixture can ship without tripping its parent skill's gate.
+9. The skill is reachable. Accepted location patterns (matched against the resolved absolute path): user or project skills under `.claude/skills`, `.agents/skills`, `.codex/skills`, or `.opencode/skills`, user skills under `~/.config/opencode/skills`, plus Claude Code or Codex plugin cache skill paths. Other locations fail the gate.
+10. No test under `tests/{unit,integration,e2e}/*.sh` writes to the real `$HOME/.claude/skills/`, `$HOME/.agents/skills/`, `$HOME/.codex/skills/`, `$HOME/.opencode/skills/`, or `$HOME/.config/opencode/skills/` outside a comment. Tests MUST stage into `mktemp -d` and use `HOME=` env injection when a real skill-path pattern itself needs exercising. Paths under `*/fixtures/*` are skipped so a deliberate polluting fixture can ship without tripping its parent skill's gate.
 
 ### Step 12 — Run the full test suite
 ```bash

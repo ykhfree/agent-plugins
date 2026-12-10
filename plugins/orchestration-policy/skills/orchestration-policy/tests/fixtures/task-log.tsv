@@ -5,8 +5,9 @@ step	undecided	0	deep-reasoner
 advisor	large-plan --consults 0	0	advisor
 step	costly-decision options-open	0	deep-reasoner,critic,advisor
 advisor	costly-decision --consults 1	0	advisor
-step	product-behavior	0	main
-step	product-behavior context-bound-bulk	0	fork
+step	product-behavior same-context	0	main
+step	product-behavior splits-by-context	0	feature-developer
+step	product-behavior same-context context-bound-bulk	0	fork
 step	fully-specified	0	fast-worker
 step	bulk-output	0	log-reader
 step		0	main

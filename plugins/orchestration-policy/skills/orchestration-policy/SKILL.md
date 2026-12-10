@@ -29,9 +29,16 @@ Final calls are always yours. Subagents advise.
 ## Mandatory Procedure
 The script path is relative to this skill's directory. Python 3.10 or later.
 
-1. LATENT — split the task into steps. Route each step on its own
-   (for example, deep-reasoner picks the design, then you implement it).
+1. LATENT — split the task into steps. Before you route any implementation step, draw the
+   dependency graph of all implementation steps at once:
+   - Mark the steps that other steps need first, such as a contract, schema, or interface.
+   - Group the steps that depend only on those into sets that can run in parallel.
+   - A step in such a set holds `splits-by-context` when a brief can carry it.
+   Then route each step on its own (for example, deep-reasoner picks the design, then you
+   implement it). Routing one step at a time without the graph hides parts that could run in parallel.
 2. LATENT — for each step, decide which facts in "Step facts" hold.
+   With `product-behavior`, give exactly one of `same-context` and `splits-by-context`.
+   Check the `splits-by-context` triggers first. Without one of the two, the script exits 2.
 3. DETERMINISTIC — run `python3 scripts/route.py step FACT...` and follow its `route` and `note`.
    If no fact holds, the script returns the default route, `main`. Exit 2 means bad input.
    If the route names a subagent or `fork`, this skill explicitly asks you to delegate that step.
@@ -53,15 +60,18 @@ The script path is relative to this skill's directory. Python 3.10 or later.
 |------|------------|
 | `main` (you) | Edits you can state exactly, and product behavior with its tests |
 | `deep-reasoner` | Analysis and designs, when how to solve a problem is still undecided |
-| `fork` | A subagent that starts from a copy of your whole conversation and runs on your model. Start it with your agent tool's fork mode. In Claude Code, call the Agent tool with `subagent_type: "fork"`. In Codex, read the arguments that your `spawn_agent` tool lists. If it lists `fork_turns`, set `fork_turns: "all"`. If it lists `fork_context`, set `fork_context: true`. In both cases, omit `agent_type`. Use it for a step that needs your context but whose intermediate output you do not need. Do not use it for a review: it inherits your assumptions |
+| `fork` | A subagent that starts from a copy of your whole conversation and runs on your model. Start it with your agent tool's fork mode. In Claude Code, call the Agent tool with `subagent_type: "fork"`. In Codex, read the arguments that your `spawn_agent` tool lists. If it lists `fork_turns`, set `fork_turns: "all"`. If it lists `fork_context`, set `fork_context: true`. In both cases, omit `agent_type`. In OpenCode, run `scripts/opencode_fork.sh` with your shell tool, and give it the brief on stdin in a quoted heredoc (`<<'BRIEF'`). It forks your session with `opencode run --fork` and prints the fork's reply when the fork finishes. If your shell tool moves the command to the background, wait for its completion notice. Do not run the script again, and do not do the step yourself. Start the brief with "You are a fork of this conversation. Do only this step. Do not fork or start subagents." The fork cannot ask the user, so OpenCode rejects every action in it that needs approval. If the script exits with a code other than 0, do the step yourself. Use it for a step that needs your context but whose intermediate output you do not need. Do not use it for a review: it inherits your assumptions |
 | `log-reader` | A subagent on a small, cheap model. It runs the command you give it or reads the file you name, and returns only the facts you ask for, such as each failing test with its first error line. It does not edit files |
 | `feature-developer` | Product-behavior work with a settled design that splits by context. Writes the tests for its logic |
 | `fast-worker` | Fully specified work that only needs to be typed out |
 | `Explore` | Broad read-only searches: locating where something lives, or sweeping many files and naming conventions when only the conclusion is needed. Returns `path:line` findings |
 | `flow-tracer` | Read-only searches that trace a flow or need judgment |
 | `critic` | Any general agent in a fresh context. Give it only the problem and the recommended option, and have it argue against the option. |
-| `advisor` | A stronger reviewer model that sees the whole conversation. Judgment only. In Claude Code, call the advisor tool. In Codex, an advisor is available only if your `spawn_agent` tool lists both an `advisor` agent type and `fork_turns`. Then call `spawn_agent` with `agent_type: "advisor"` and `fork_turns: "all"`. A `spawn_agent` tool that lists `fork_context` rejects a fork that sets `agent_type`, so it has no advisor |
+| `advisor` | A stronger reviewer model that sees the whole conversation. Judgment only. In Claude Code, call the advisor tool. In Codex, an advisor is available only if your `spawn_agent` tool lists both an `advisor` agent type and `fork_turns`. Then call `spawn_agent` with `agent_type: "advisor"` and `fork_turns: "all"`. A `spawn_agent` tool that lists `fork_context` rejects a fork that sets `agent_type`, so it has no advisor. In OpenCode, an advisor is available only if the user named a stronger model for it, as `provider/model`, in the instructions you read. Then run `scripts/opencode_fork.sh --model <that model>` as for `fork`, with your question as the brief. Start the brief with "You are the advisor for this conversation. Give judgment only. Do not edit files or run commands." The fork sees your whole conversation and runs on that model. If no model is named, or the script exits with a code other than 0, ask the user and wait for the answer. Your OpenCode subagent tool is not an advisor: its subagents start without your conversation |
 | `user` | Ask the user and wait for the answer |
+
+In OpenCode, start every role except `fork` and `advisor` with your subagent tool (`subagent` in OpenCode 2). Give it the agent ID of the role, a short description, and a prompt that carries the whole step.
+The subagent runs in the background. Wait for its result message before you use its result.
 
 In Codex, if your `spawn_agent` tool lists `fork_turns`, set `fork_turns: "none"` for every role except
 `fork` and `advisor`. That tool copies your whole conversation into the subagent by default.
@@ -78,8 +88,8 @@ Rules are in order. The first rule whose fact holds wins.
 | 3 | `undecided` | How to solve it is still undecided: root cause unknown after one investigation pass, or two or more viable designs or algorithms | `deep-reasoner` |
 | 4 | `context-bound-bulk` | All three hold. (a) The step needs your conversation context (the user's intent, earlier decisions, constraints), and a brief cannot carry it. (b) The step makes large intermediate output (tens of files to read, a long test log), and you need only its conclusion. (c) The session goes on long after this step, or your context is close to compaction | `fork` |
 | 5 | `bulk-output` | All three hold. (a) The step makes large output (a long test, build, or tool log), and you need only facts from it. (b) A brief carries the whole step: the command or file, and the facts to return. (c) You can check the facts it returns, for example by test name or exit code | `log-reader` |
-| 6 | `product-behavior` | The change decides what the product does: new or changed behavior, domain rules, edge-case handling | `main` |
-| 6 | `product-behavior splits-by-context` | As above, and the work splits by context: a large part that needs little of your context and returns a compact result, or independent parts that run in parallel | `feature-developer` |
+| 6 | `product-behavior same-context` | The change decides what the product does: new or changed behavior, domain rules, edge-case handling. No `splits-by-context` trigger holds: the parts depend on each other step by step, or each part needs conversation context that a brief cannot carry | `main` |
+| 6 | `product-behavior splits-by-context` | The change decides what the product does, and the work splits by context. Any one trigger is enough. (a) After a contract, schema, or interface is fixed, the parts are in different packages, languages, or layers, for example a Rust crate and a React UI, or a server module and a dashboard. (b) A document or issue plan fixes the design and the done criteria, so a brief carries a multi-file feature with its unit tests. (c) The work is long code writing or a compile-and-fix loop that would fill your context. Give each independent part its own `feature-developer`, in parallel | `feature-developer` |
 | 7 | `fully-specified` | The outcome is fully specified and only needs to be typed out: boilerplate, renames, formatting, the same edit across many files, tests whose cases are already listed | `fast-worker` |
 | default | none | No rule above matches: answering a question, running a short test, committing, reporting | `main` |
 
@@ -117,11 +127,16 @@ question in their final report for the main session to decide.
   Give `log-reader` and `Explore` a small model: they exist so that bulk reading costs less than in
   your session. `Explore` is Claude Code's built-in search agent. It runs on your session's model,
   so a user or project agent named `Explore` that sets a small model is what makes the `locate`
-  route cheap.
+  route cheap. In OpenCode, the built-in `explore` subagent fills the `Explore` role.
+  OpenCode reads agents from `.opencode/agents/<name>.md` and `~/.config/opencode/agents/<name>.md`.
+  A role there needs `mode: subagent`. The OpenCode docs do not list `.claude/agents/` as an agent location.
 - `fork` is not an installed agent. It is a mode of your agent tool. The "Roles" table says how to
-  start it in Claude Code and in Codex.
+  start it in Claude Code, Codex, and OpenCode. OpenCode's subagent tool has no fork mode, so in OpenCode
+  `scripts/opencode_fork.sh` forks the whole session with `opencode run --fork` instead.
 - Codex has no built-in `advisor` agent type. The user defines it as an agent role with a stronger
   model. The "Roles" table says when Codex can start it.
+- OpenCode has no built-in advisor either. A fork keeps your session's model, and that model wins over
+  an agent's model, so `--model` is what makes the OpenCode advisor stronger.
 - The skillify duplicate audit found no other skill that routes work between the main session,
   subagents, and an advisor. Its keyword hits (`subagent`, `advisor`, `routing`, `delegate`) are
   generic words in skills for other jobs.

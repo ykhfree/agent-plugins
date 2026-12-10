@@ -49,3 +49,17 @@
   fails. The step is `context-bound-bulk` (rule 4, `fork`).
 - Failure mode if procedure skipped: Claude runs the suite in its own session, and the full log
   fills the context of the most expensive model.
+
+## Scenario 6 — implementation steps that can run in parallel
+- Input: under the policy, an issue plan fixes an event contract, then a Rust collector crate that
+  emits the events, and a React dashboard that shows them. Each part has its own done criteria.
+- Expected: before it routes any implementation step, Claude draws the dependency graph: the
+  contract comes first, then the crate and the dashboard depend only on the contract. Claude routes
+  the contract step, then judges the crate and the dashboard each `product-behavior
+  splits-by-context` (trigger (a): different languages and layers after a fixed contract), and runs
+  one `feature-developer` per part in parallel.
+- Contrast: `route.py step product-behavior` without `same-context` or `splits-by-context` exits 2,
+  so Claude cannot route the step to `main` without choosing. A change to one module whose parts
+  call each other step by step is `product-behavior same-context` (rule 6, `main`).
+- Failure mode if procedure skipped: Claude routes one step at a time, implements the crate in its
+  own session, and only then notices that the dashboard never needed to wait.
