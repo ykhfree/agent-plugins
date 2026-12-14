@@ -20,11 +20,19 @@ cat > "$work/bin/opencode" <<'FAKE'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "api" ]]; then
   printf '%s\n' "$@" > "$FAKE_LOG.api.args"
+  count=0
+  if [[ -f "$FAKE_LOG.api.calls" ]]; then
+    count="$(cat "$FAKE_LOG.api.calls")"
+  fi
+  count=$((count + 1))
+  printf '%s\n' "$count" > "$FAKE_LOG.api.calls"
   if [[ "${FAKE_API_EXIT:-0}" -ne 0 ]]; then
     echo "api error" >&2
     exit "${FAKE_API_EXIT}"
   fi
-  if [[ -n "${FAKE_AGENTS_JSON:-}" ]]; then
+  if [[ "${FAKE_API_EMPTY_FIRST:-0}" -eq 1 && "$count" -eq 1 ]]; then
+    printf '{"data":[]}\n'
+  elif [[ -n "${FAKE_AGENTS_JSON:-}" ]]; then
     printf '%s\n' "$FAKE_AGENTS_JSON"
   else
     printf '{"data":[]}\n'
@@ -101,6 +109,9 @@ printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/7a" FAKE_AGENTS_JSON="$age
 expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nadvisor\n--model\ngenai-gateway-google/gemini-4-carbon#high'
 [[ "$(cat "$work/7a.args")" == "$expected_args" ]] \
   || fail "(7a) wrong arguments with --agent advisor: $(tr '\n' ' ' < "$work/7a.args")"
+expected_api_args=$'api\nget\n/api/agent\n-H\nx-opencode-directory: '"$PWD"
+[[ "$(cat "$work/7a.api.args")" == "$expected_api_args" ]] \
+  || fail "(7a) wrong /api/agent arguments: $(tr '\n' ' ' < "$work/7a.api.args")"
 
 # (7b) --agent AGENT without variant omits the #variant suffix.
 printf 'review\n' | PATH="$fake_path" FAKE_LOG="$work/7b" FAKE_AGENTS_JSON="$agents_json" \
@@ -118,6 +129,16 @@ expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nadvisor\n-
 [[ "$(cat "$work/7c.args")" == "$expected_args" ]] \
   || fail "(7c) wrong arguments with --agent + --model: $(tr '\n' ' ' < "$work/7c.args")"
 [[ ! -e "$work/7c.api.args" ]] || fail "(7c) explicit --model must skip /api/agent"
+
+# (7d) Cold-boot empty /api/agent response retries and resolves on the next call.
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/7d" FAKE_API_EMPTY_FIRST=1 FAKE_AGENTS_JSON="$agents_json" \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent advisor >/dev/null 2>&1 \
+  || fail "(7d) expected exit 0 after cold-boot retry"
+expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nadvisor\n--model\ngenai-gateway-google/gemini-4-carbon#high'
+[[ "$(cat "$work/7d.args")" == "$expected_args" ]] \
+  || fail "(7d) wrong arguments after cold-boot retry: $(tr '\n' ' ' < "$work/7d.args")"
+[[ "$(cat "$work/7d.api.calls")" == "2" ]] \
+  || fail "(7d) expected 2 /api/agent calls, got: $(cat "$work/7d.api.calls")"
 
 # (8) --agent failures: missing agent, agent without model, or /api/agent failure -> exit 2, never run.
 rc=0
@@ -137,6 +158,15 @@ printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/8c" FAKE_API_EXIT=1 \
   OPENCODE_SESSION_ID="ses_123" "$fork" --agent advisor >/dev/null 2>&1 || rc=$?
 [[ $rc -eq 2 ]] || fail "(8c) expected exit 2 when /api/agent fails, got $rc"
 [[ ! -e "$work/8c.args" ]] || fail "(8c) opencode run must not run when /api/agent fails"
+
+rc=0
+err="$(printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/8d" OPENCODE_SESSION_ID="ses_123" \
+  "$fork" --agent advisor 2>&1 >/dev/null)" || rc=$?
+[[ $rc -eq 2 ]] || fail "(8d) expected exit 2 when /api/agent keeps returning empty data, got $rc"
+[[ ! -e "$work/8d.args" ]] || fail "(8d) opencode run must not run when /api/agent returns no agents"
+[[ "$(cat "$work/8d.api.calls")" == "3" ]] \
+  || fail "(8d) expected 3 /api/agent retry attempts, got: $(cat "$work/8d.api.calls")"
+grep -q 'returned no agents' <<< "$err" || fail "(8d) expected empty-agent diagnostic, got: $err"
 
 # (9) Bad options: exit 2 and never call opencode.
 for bad in '--model' '--agent' '--unknown x' 'extra'; do

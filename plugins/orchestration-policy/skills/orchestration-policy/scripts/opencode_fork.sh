@@ -66,18 +66,21 @@ if [[ -n "$agent_name" && -z "$model_val" ]]; then
     echo "python3 is required to resolve --agent model from opencode api." >&2
     exit 2
   fi
-  api_err="$(mktemp)"
-  agents_json=""
-  if ! agents_json="$(opencode api get /api/agent 2>"$api_err")"; then
-    cat "$api_err" >&2
-    rm -f "$api_err"
-    echo "Failed to query OpenCode agents via 'opencode api get /api/agent'." >&2
-    exit 2
-  fi
-  rm -f "$api_err"
-
   resolved_model=""
-  if ! resolved_model="$(python3 -c '
+  # Retry briefly when a freshly booted OpenCode location returns an empty agent list.
+  for attempt in 1 2 3; do
+    api_err="$(mktemp)"
+    agents_json=""
+    if ! agents_json="$(opencode api get /api/agent -H "x-opencode-directory: $PWD" 2>"$api_err")"; then
+      cat "$api_err" >&2
+      rm -f "$api_err"
+      echo "Failed to query OpenCode agents via 'opencode api get /api/agent'." >&2
+      exit 2
+    fi
+    rm -f "$api_err"
+
+    lookup_rc=0
+    resolved_model="$(python3 -c '
 import json, sys
 
 target = sys.argv[1]
@@ -92,6 +95,9 @@ agents = payload.get("data", payload) if isinstance(payload, dict) else payload
 if not isinstance(agents, list):
     sys.stderr.write("Unexpected response shape from '\''opencode api get /api/agent'\''.\n")
     sys.exit(2)
+
+if len(agents) == 0:
+    sys.exit(3)
 
 matched = next((a for a in agents if isinstance(a, dict) and a.get("id") == target), None)
 if matched is None:
@@ -112,9 +118,20 @@ variant = model.get("variant")
 if isinstance(variant, str) and variant:
     ref = f"{ref}#{variant}"
 print(ref)
-' "$agent_name" <<< "$agents_json")"; then
+' "$agent_name" <<< "$agents_json")" || lookup_rc=$?
+    if [[ $lookup_rc -eq 0 ]]; then
+      break
+    fi
+    if [[ $lookup_rc -eq 3 ]]; then
+      if [[ $attempt -lt 3 ]]; then
+        sleep 0.25
+        continue
+      fi
+      echo "OpenCode returned no agents from '/api/agent' (location may still be initializing)." >&2
+      exit 2
+    fi
     exit 2
-  fi
+  done
   model_val="$resolved_model"
 fi
 
