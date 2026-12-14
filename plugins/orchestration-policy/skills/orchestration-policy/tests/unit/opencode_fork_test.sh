@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Unit test: opencode_fork.sh forks the calling OpenCode session with
 # `opencode run --session <id> --fork --archived`, sends the brief on stdin,
-# passes --model MODEL on, shows the fork's activity log (stderr) only when
-# the fork fails, and refuses to run without a session ID, a brief, or the
-# opencode CLI, or with an unknown option.
+# passes --agent AGENT and --model MODEL on, auto-resolves --agent's model via
+# `opencode api get /api/agent` when --model is omitted, shows the fork's
+# activity log (stderr) only when the fork fails, and refuses to run without
+# a session ID, a brief, or the opencode CLI, with an unknown option, or when
+# --agent cannot be resolved to a model.
 # A fake `opencode` on PATH records its arguments and stdin.
 set -euo pipefail
 
@@ -16,6 +18,19 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
 cat > "$work/bin/opencode" <<'FAKE'
 #!/usr/bin/env bash
+if [[ "${1:-}" == "api" ]]; then
+  printf '%s\n' "$@" > "$FAKE_LOG.api.args"
+  if [[ "${FAKE_API_EXIT:-0}" -ne 0 ]]; then
+    echo "api error" >&2
+    exit "${FAKE_API_EXIT}"
+  fi
+  if [[ -n "${FAKE_AGENTS_JSON:-}" ]]; then
+    printf '%s\n' "$FAKE_AGENTS_JSON"
+  else
+    printf '{"data":[]}\n'
+  fi
+  exit 0
+fi
 printf '%s\n' "$@" > "$FAKE_LOG.args"
 cat > "$FAKE_LOG.stdin"
 echo "tool: read src/main.py" >&2
@@ -70,25 +85,71 @@ rc=0
 printf 'step\n' | PATH="/usr/bin:/bin" OPENCODE_SESSION_ID="ses_123" "$fork" >/dev/null 2>&1 || rc=$?
 [[ $rc -eq 2 ]] || fail "(5) expected exit 2 without opencode on PATH, got $rc"
 
-# (6) --model MODEL switches the fork to that model (the advisor role).
+# (6) --model MODEL switches the fork to that model (explicit advisor model).
 printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/6" OPENCODE_SESSION_ID="ses_123" \
   "$fork" --model 'anthropic/claude-opus#high' >/dev/null 2>&1 || fail "(6) expected exit 0 with --model"
 expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--model\nanthropic/claude-opus#high'
 [[ "$(cat "$work/6.args")" == "$expected_args" ]] \
   || fail "(6) wrong arguments with --model: $(tr '\n' ' ' < "$work/6.args")"
+[[ ! -e "$work/6.api.args" ]] || fail "(6) --model alone must not query /api/agent"
 
-# (7) Bad options: exit 2 and never call opencode.
-for bad in '--model' '--agent advisor' 'extra'; do
+# (7) --agent AGENT resolves model (with variant) from /api/agent and passes both.
+agents_json='{"data":[{"id":"build","model":null},{"id":"advisor","model":{"providerID":"genai-gateway-google","id":"gemini-4-carbon","variant":"high"}},{"id":"reviewer","model":{"providerID":"anthropic","id":"claude-sonnet-5-5"}}]}'
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/7a" FAKE_AGENTS_JSON="$agents_json" \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent advisor >/dev/null 2>&1 \
+  || fail "(7a) expected exit 0 with --agent advisor"
+expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nadvisor\n--model\ngenai-gateway-google/gemini-4-carbon#high'
+[[ "$(cat "$work/7a.args")" == "$expected_args" ]] \
+  || fail "(7a) wrong arguments with --agent advisor: $(tr '\n' ' ' < "$work/7a.args")"
+
+# (7b) --agent AGENT without variant omits the #variant suffix.
+printf 'review\n' | PATH="$fake_path" FAKE_LOG="$work/7b" FAKE_AGENTS_JSON="$agents_json" \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent reviewer >/dev/null 2>&1 \
+  || fail "(7b) expected exit 0 with --agent reviewer"
+expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nreviewer\n--model\nanthropic/claude-sonnet-5-5'
+[[ "$(cat "$work/7b.args")" == "$expected_args" ]] \
+  || fail "(7b) wrong arguments with --agent reviewer: $(tr '\n' ' ' < "$work/7b.args")"
+
+# (7c) --agent with explicit --model skips /api/agent lookup and passes both.
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/7c" FAKE_API_EXIT=1 \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent advisor --model 'openai/gpt-5' >/dev/null 2>&1 \
+  || fail "(7c) expected exit 0 with --agent and --model"
+expected_args=$'run\n--session\nses_123\n--fork\n--archived\n--agent\nadvisor\n--model\nopenai/gpt-5'
+[[ "$(cat "$work/7c.args")" == "$expected_args" ]] \
+  || fail "(7c) wrong arguments with --agent + --model: $(tr '\n' ' ' < "$work/7c.args")"
+[[ ! -e "$work/7c.api.args" ]] || fail "(7c) explicit --model must skip /api/agent"
+
+# (8) --agent failures: missing agent, agent without model, or /api/agent failure -> exit 2, never run.
+rc=0
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/8a" FAKE_AGENTS_JSON="$agents_json" \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent missing >/dev/null 2>&1 || rc=$?
+[[ $rc -eq 2 ]] || fail "(8a) expected exit 2 for missing agent, got $rc"
+[[ ! -e "$work/8a.args" ]] || fail "(8a) opencode run must not run for missing agent"
+
+rc=0
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/8b" FAKE_AGENTS_JSON="$agents_json" \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent build >/dev/null 2>&1 || rc=$?
+[[ $rc -eq 2 ]] || fail "(8b) expected exit 2 for agent without model, got $rc"
+[[ ! -e "$work/8b.args" ]] || fail "(8b) opencode run must not run for agent without model"
+
+rc=0
+printf 'advise\n' | PATH="$fake_path" FAKE_LOG="$work/8c" FAKE_API_EXIT=1 \
+  OPENCODE_SESSION_ID="ses_123" "$fork" --agent advisor >/dev/null 2>&1 || rc=$?
+[[ $rc -eq 2 ]] || fail "(8c) expected exit 2 when /api/agent fails, got $rc"
+[[ ! -e "$work/8c.args" ]] || fail "(8c) opencode run must not run when /api/agent fails"
+
+# (9) Bad options: exit 2 and never call opencode.
+for bad in '--model' '--agent' '--unknown x' 'extra'; do
   rc=0
   # shellcheck disable=SC2086 # split the bad option on purpose
-  printf 'step\n' | PATH="$fake_path" FAKE_LOG="$work/7" OPENCODE_SESSION_ID="ses_123" "$fork" $bad \
+  printf 'step\n' | PATH="$fake_path" FAKE_LOG="$work/9" OPENCODE_SESSION_ID="ses_123" "$fork" $bad \
     >/dev/null 2>&1 || rc=$?
-  [[ $rc -eq 2 ]] || fail "(7) expected exit 2 for options '$bad', got $rc"
-  [[ ! -e "$work/7.args" ]] || fail "(7) opencode must not run with options '$bad'"
+  [[ $rc -eq 2 ]] || fail "(9) expected exit 2 for options '$bad', got $rc"
+  [[ ! -e "$work/9.args" ]] || fail "(9) opencode must not run with options '$bad'"
 done
 
-# (8) SKILL.md tells OpenCode users to fork with this script.
+# (10) SKILL.md tells OpenCode users to fork with this script.
 grep -q 'scripts/opencode_fork.sh' "$skill_root/SKILL.md" \
-  || fail "(8) SKILL.md does not name scripts/opencode_fork.sh"
+  || fail "(10) SKILL.md does not name scripts/opencode_fork.sh"
 
 echo "opencode_fork_test ok"

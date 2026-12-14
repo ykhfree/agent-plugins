@@ -240,8 +240,12 @@ In Claude Code, you can also call it directly:
 - An advisor model that sees the conversation. In Claude Code, it is the advisor tool.
   In Codex, it is an `advisor` agent role that you define. It needs a `spawn_agent` tool that has `fork_turns`.
   Without one, the agent asks the user at each consult point.
-  In OpenCode, name a stronger model for the advisor (`provider/model`) in your instructions, for example in `AGENTS.md`.
-  The agent then forks the session onto that model with `scripts/opencode_fork.sh --model`, so the advisor sees the whole conversation.
+  In OpenCode, either define an `advisor` agent with a stronger model in `~/.config/opencode/agents/advisor.md`
+  (or `.opencode/agents/advisor.md`), or name a stronger model (`provider/model` or `provider/model#variant`) in
+  your instructions, for example in `AGENTS.md`.
+  With an `advisor` agent, `scripts/opencode_fork.sh --agent advisor` resolves the agent's model automatically
+  and runs the fork with that agent's prompt, permissions, and model. Without one, `scripts/opencode_fork.sh --model`
+  forks onto the named model directly.
 - In OpenCode, define each role as an agent with `mode: subagent` in `.opencode/agents/<role>.md` or `~/.config/opencode/agents/<role>.md`.
   The built-in `explore` subagent fills the `Explore` role.
 - Python 3.10 or later for the script.

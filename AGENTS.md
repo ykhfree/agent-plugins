@@ -388,9 +388,10 @@ Use conventional commit messages, such as `feat: add new skill`, `fix: resolve p
     So the fork row tells the agent to wait for that notice, not to run the script again.
     It rejects every permission request in the fork. `--auto` would approve the requests that are not explicitly denied. The script does not pass it.
   - `--archived` keeps the fork out of the session list. The fork is a root session, not a child: it does not send its result to the parent.
-  - `advisor` in OpenCode: `scripts/opencode_fork.sh --model <provider/model>`. `packages/core/src/session/runner/model.ts` uses the session's
-    `model` before the agent's model, and a fork copies the parent's `model`. So `--agent advisor` alone would run on the parent's model.
-    `packages/cli/src/run/noninteractive.ts` calls `switchModel` on the fork when `--model` is given. The user names the model in their instructions.
+  - `advisor` in OpenCode: `scripts/opencode_fork.sh --agent advisor` (or `--model <provider/model[#variant]>`). `packages/core/src/session/runner/model.ts` uses the session's
+    `model` before the agent's model, and a fork copies the parent's `model`. So `--agent advisor` alone on `opencode run` would run on the parent's model.
+    When `--agent` is passed without `--model`, `opencode_fork.sh` queries `opencode api get /api/agent`, reads that agent's `providerID`/`id`/`variant`, and passes both `--agent` and `--model` to `opencode run --fork` so the fork gets the advisor's prompt, permissions (`*: deny`), and stronger model without duplicating the model name in `AGENTS.md`.
+    Verified live on OpenCode v2.4.6 (`--fork`, `--model`, and `--agent advisor` with auto-resolved model).
   - Do not use Code Mode `fetch("opencode:///api/session/current/fork")`. The `opencode_api` flag is local-only: `packages/schema/src/config/flag.ts` says
     "On by default in local and dev builds and unavailable in releases". The plugin session API (`packages/plugin/src/promise/session.ts`) has no `fork`.
 - The `advisor` role is Claude Code's advisor tool. Codex 0.167.1 has no built-in `advisor` agent type:
