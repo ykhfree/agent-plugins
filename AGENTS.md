@@ -394,7 +394,11 @@ Use conventional commit messages, such as `feat: add new skill`, `fix: resolve p
     Verified live on OpenCode v2.4.6 (`--fork`, `--model`, and `--agent advisor` with auto-resolved model).
   - Do not use Code Mode `fetch("opencode:///api/session/current/fork")`. The `opencode_api` flag is local-only: `packages/schema/src/config/flag.ts` says
     "On by default in local and dev builds and unavailable in releases". The plugin session API (`packages/plugin/src/promise/session.ts`) has no `fork`.
-- The `advisor` role is Claude Code's advisor tool. Codex 0.167.1 has no built-in `advisor` agent type:
+- The `advisor` role in Claude Code is a user-defined `advisor` agent, or the built-in advisor tool if that agent is not installed.
+  A subagent starts without the conversation, so the agent must read `~/.claude/projects/*/$CLAUDE_CODE_SESSION_ID.jsonl`.
+  A subagent's shell has the main session's ID in that variable (checked on Claude Code 2.1.353).
+  The `advisor` row checks the agent's description, because an agent that does not read the conversation is not an advisor.
+- Codex 0.167.1 has no built-in `advisor` agent type:
   its built-in types are `default`, `explorer`, and `worker`. A Codex user defines `advisor` as an agent role.
   It can see the conversation only in v2 (`agent_type: "advisor"` with `fork_turns: "all"`).
   `spawn_agent` lists `agent_type` only if the config has agent roles (`expose_agent_type`).

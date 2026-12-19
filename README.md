@@ -237,7 +237,9 @@ In Claude Code, you can also call it directly:
   Without one, the main session does that step itself.
   OpenCode's subagent tool has no fork mode. In OpenCode, the skill's `scripts/opencode_fork.sh` forks the session with `opencode run --fork` instead.
   It needs Bash and the `opencode` CLI on `PATH`. The fork cannot ask you for permission, so OpenCode rejects every action in it that needs approval.
-- An advisor model that sees the conversation. In Claude Code, it is the advisor tool.
+- An advisor model that sees the conversation. In Claude Code, it is an `advisor` agent that you define in `~/.claude/agents/advisor.md`,
+  or the built-in advisor tool if you have no such agent. A Claude Code subagent starts without the conversation.
+  So the agent must read the session transcript itself, and its `description` must say that it does.
   In Codex, it is an `advisor` agent role that you define. It needs a `spawn_agent` tool that has `fork_turns`.
   Without one, the agent asks the user at each consult point.
   In OpenCode, either define an `advisor` agent with a stronger model in `~/.config/opencode/agents/advisor.md`
